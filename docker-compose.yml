@@ -1,0 +1,17 @@
+services:
+  compsaber-api:
+    container_name: compsaber-api-docs
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - PORT=4000
+    restart: unless-stopped
+    networks:
+      - proxymoxy
+
+networks:
+  proxymoxy:
+    external: true

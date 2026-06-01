@@ -1,0 +1,36 @@
+{
+  "name": "compsaber-api-docs",
+  "type": "module",
+  "version": "1.0.0",
+  "description": "CompSaber API documentation server with Scalar UI",
+  "main": "dist/server.js",
+  "bin": {
+    "generate-compsaber-api": "./bin/generate.js"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc && node --input-type=module -e \"import{copyFileSync}from'fs';copyFileSync('src/openapi.yaml','dist/openapi.yaml')\"",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "generate": "tsx src/generate.ts"
+  },
+  "dependencies": {
+    "@scalar/express-api-reference": "^0.9.19",
+    "express": "^5.1.0",
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^24.0.13",
+    "ts-json-schema-generator": "^2.9.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.8.3"
+  },
+  "packageManager": "pnpm@10.29.2",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

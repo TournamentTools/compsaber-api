@@ -1,0 +1,2457 @@
+openapi: 3.1.0
+info:
+  title: CompSaber API
+  version: "1.0"
+  description: |
+    REST API for CompSaber - Beat Saber tournament management platform.
+
+    ## Authentication
+    Most endpoints require a session cookie (`session_token`) from Discord OAuth.
+    Some endpoints accept an `X-API-Key` header instead (overlay/external integrations).
+
+servers:
+  - url: http://localhost:3000
+    description: Local dev
+  - url: https://compsaber.com
+    description: Production
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session_token
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        avatar_url: { type: string }
+        role: { type: string, enum: [admin, developer, moderator, tournament_host, player] }
+        bio: { type: string }
+        socials: { type: object }
+        scoresaber_id: { type: string }
+        beatleader_id: { type: string }
+        created_at: { type: string, format: date-time }
+        banned: { type: boolean }
+
+    Tournament:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        rules: { type: string }
+        start_date: { type: string, format: date-time }
+        end_date: { type: string, format: date-time }
+        max_participants: { type: integer }
+        discord_link: { type: string }
+        twitch_link: { type: string }
+        signups_open: { type: boolean }
+        public: { type: boolean }
+        qualifiers: { type: boolean }
+        quals_cutoff: { type: integer }
+        bracket_type: { type: string }
+        host_id: { type: string }
+        status: { type: string, enum: [upcoming, ongoing, completed] }
+
+    Match:
+      type: object
+      properties:
+        id: { type: string }
+        tournament_id: { type: string }
+        player1_id: { type: string }
+        player2_id: { type: string }
+        winner_id: { type: string }
+        start_time: { type: string, format: date-time }
+        match_info: { type: object }
+
+    MapPool:
+      type: object
+      properties:
+        id: { type: string }
+        tournament_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        qualifier: { type: boolean }
+        attempts: { type: integer }
+        isPublic: { type: boolean }
+
+    Song:
+      type: object
+      properties:
+        id: { type: string }
+        pool_id: { type: string }
+        beatsaver_key: { type: string }
+        song_name: { type: string }
+        song_hash: { type: string }
+        difficulty: { type: string }
+        characteristic: { type: string }
+        category: { type: string }
+        song_data: { type: object }
+
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        message: { type: string }
+        type: { type: string }
+        link: { type: string }
+        read: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    BlogPost:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        content: { type: string }
+        author_id: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    HUD:
+      type: object
+      properties:
+        id: { type: string }
+        tournament_id: { type: string }
+        label: { type: string }
+        sourceType: { type: string, enum: [upload, url, inline] }
+        sourceUrl: { type: string }
+        htmlContent: { type: string }
+        active: { type: boolean }
+
+    HUDConfig:
+      type: object
+      properties:
+        primaryColor: { type: string }
+        accentColor: { type: string }
+        backgroundColor: { type: string }
+        textColor: { type: string }
+        fontFamily: { type: string }
+        logoPosition: { type: string }
+        showLogo: { type: boolean }
+        showPlayerFlags: { type: boolean }
+        showPlayerRanks: { type: boolean }
+        showMapStats: { type: boolean }
+        cornerRadius: { type: integer }
+        scoreStyle: { type: string }
+        customCssOverride: { type: string }
+
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+
+    Success:
+      type: object
+      properties:
+        success: { type: boolean }
+
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+
+x-tagGroups:
+  - name: Tournaments
+    tags:
+      - Tournaments
+      - Tournaments - Participation
+      - Bracket
+      - Matches
+      - Map Pools
+  - name: Overlay & HUD
+    tags:
+      - Overlay
+      - TournamentAssistant
+  - name: Authentication
+    tags:
+      - Auth
+      - Users
+      - Stream Keys
+  - name: Content
+    tags:
+      - Blog
+      - BeatSaver
+      - Upload
+  - name: Administration
+    tags:
+      - Admin
+  - name: Other
+    tags:
+      - Health
+
+security:
+  - sessionCookie: []
+
+paths:
+  # ── Health ──────────────────────────────────────────────────────────────────
+  /api:
+    get:
+      tags: [Health]
+      summary: Health check
+      security: []
+      responses:
+        "200":
+          description: API running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: "API is running" }
+
+  /api/site:
+    get:
+      tags: [Health]
+      summary: Get site settings
+      security: []
+      responses:
+        "200":
+          description: Site settings (cached 10 min)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintenanceMode: { type: boolean }
+                  registrationOpen: { type: boolean }
+
+  /api/stats:
+    get:
+      tags: [Health]
+      summary: Get site statistics
+      security: []
+      responses:
+        "200":
+          description: Site stats (cached 10 min)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalTournaments: { type: integer }
+                  registeredPlayers: { type: integer }
+                  matchesPlayed: { type: integer }
+
+  /api/staff:
+    get:
+      tags: [Health]
+      summary: Get staff members
+      security: []
+      responses:
+        "200":
+          description: Staff list (cached 1 min)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+
+  # ── Auth ─────────────────────────────────────────────────────────────────────
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current user + socket token
+      responses:
+        "200":
+          description: Authenticated user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+                  socketToken: { type: string }
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { type: "null" }
+
+  /api/auth/discord:
+    get:
+      tags: [Auth]
+      summary: Initiate Discord OAuth
+      security: []
+      responses:
+        "302":
+          description: Redirect to Discord authorization
+
+  /api/auth/discord/callback:
+    get:
+      tags: [Auth]
+      summary: Discord OAuth callback
+      security: []
+      parameters:
+        - name: code
+          in: query
+          schema: { type: string }
+        - name: state
+          in: query
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to app with session cookie
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/auth/socket/{token}:
+    get:
+      tags: [Auth]
+      summary: Validate socket token
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: User for token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+
+  # ── Users ─────────────────────────────────────────────────────────────────────
+  /api/users/profile:
+    get:
+      tags: [Users]
+      summary: Get own full profile
+      responses:
+        "200":
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+    put:
+      tags: [Users]
+      summary: Update own profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                bio: { type: string }
+                socials: { type: object }
+                scoresaber_id: { type: string }
+                beatleader_id: { type: string }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /api/users/update-profile:
+    post:
+      tags: [Users]
+      summary: Update own profile (alt endpoint)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bio: { type: string }
+                socials: { type: object }
+                scoresaber_id: { type: string }
+                beatleader_id: { type: string }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /api/users/sync-external-data:
+    post:
+      tags: [Users]
+      summary: Sync ScoreSaber/BeatLeader ranks (admin only)
+      parameters:
+        - name: authKey
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sync result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+
+  /api/users/notifications:
+    get:
+      tags: [Users]
+      summary: Get own notifications (limit 50)
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Notification"
+    patch:
+      tags: [Users]
+      summary: Mark notifications as read
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: string }
+                all: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+    delete:
+      tags: [Users]
+      summary: Delete notifications
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: string }
+                all: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/users/{id}:
+    get:
+      tags: [Users]
+      summary: Get public user profile
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Public user profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/User"
+                  - type: object
+                    properties:
+                      ranks: { type: object }
+                      country_ranks: { type: object }
+                      scoresaber_data: { type: object }
+                      beatleader_data: { type: object }
+                      accsaber_data: { type: object }
+
+  /api/users/{id}/avatar:
+    get:
+      tags: [Users]
+      summary: Get user avatar SVG
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: variant
+          in: query
+          schema: { type: string }
+        - name: color
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: SVG avatar (immutable cache)
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+
+  /api/users/{id}/tournaments:
+    get:
+      tags: [Users]
+      summary: Get tournaments for user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Tournaments with participant count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tournament"
+
+  # ── Stream Keys ───────────────────────────────────────────────────────────────
+  /api/streamkey:
+    get:
+      tags: [Stream Keys]
+      summary: Get own stream key
+      responses:
+        "200":
+          description: Stream key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streamkey: { type: string }
+    put:
+      tags: [Stream Keys]
+      summary: Generate/reset stream key
+      responses:
+        "200":
+          description: New 32-char hex stream key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streamkey: { type: string }
+    post:
+      tags: [Stream Keys]
+      summary: Verify stream key validity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, token]
+              properties:
+                path: { type: string, description: "userId" }
+                token: { type: string }
+      responses:
+        "200":
+          description: Valid key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: string }
+        "401":
+          description: Invalid key
+
+  # ── Tournaments ───────────────────────────────────────────────────────────────
+  /api/tournaments:
+    get:
+      tags: [Tournaments]
+      summary: List public tournaments
+      security: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [upcoming, ongoing, completed] }
+        - name: type
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Tournaments with host info and participant count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tournament"
+    post:
+      tags: [Tournaments]
+      summary: Create tournament
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, description, start_date, end_date]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                rules: { type: string }
+                start_date: { type: string, format: date-time }
+                end_date: { type: string, format: date-time }
+                max_participants: { type: integer }
+                discord_link: { type: string }
+                twitch_link: { type: string }
+                image: { type: string, format: binary }
+                host_id: { type: string }
+      responses:
+        "201":
+          description: Created tournament
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tournament"
+
+  /api/tournaments/joined:
+    get:
+      tags: [Tournaments]
+      summary: Get IDs of tournaments user joined
+      responses:
+        "200":
+          description: Tournament IDs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+
+  /api/tournaments/invite:
+    post:
+      tags: [Tournaments]
+      summary: Create tournament invite
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tournament_id, user_id, role]
+              properties:
+                tournament_id: { type: string }
+                user_id: { type: string }
+                role: { type: string }
+      responses:
+        "200":
+          description: Invite created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  inviteLink: { type: string }
+
+  /api/tournaments/invite/search:
+    get:
+      tags: [Tournaments]
+      summary: Search users for inviting
+      parameters:
+        - name: tournament_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: role
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Paginated user results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+
+  /api/tournaments/invite/{id}:
+    get:
+      tags: [Tournaments]
+      summary: Accept tournament invite
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to tournament page
+
+  /api/tournaments/{id}:
+    get:
+      tags: [Tournaments]
+      summary: Get tournament details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Tournament details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tournament"
+    patch:
+      tags: [Tournaments]
+      summary: Update tournament
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                rules: { type: string }
+                start_date: { type: string, format: date-time }
+                end_date: { type: string, format: date-time }
+                max_participants: { type: integer }
+                discord_link: { type: string }
+                twitch_link: { type: string }
+                signups_open: { type: boolean }
+                public: { type: boolean }
+                qualifiers: { type: boolean }
+                quals_cutoff: { type: integer }
+                bracket_type: { type: string }
+      responses:
+        "200":
+          description: Updated tournament
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tournament"
+    delete:
+      tags: [Tournaments]
+      summary: Delete tournament
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/hosted:
+    get:
+      tags: [Tournaments]
+      summary: Get tournaments hosted by user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Hosted tournaments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tournament"
+
+  /api/tournaments/{id}/start:
+    post:
+      tags: [Tournaments]
+      summary: Start tournament (upcoming to ongoing)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Started; notifications sent to participants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/end:
+    post:
+      tags: [Tournaments]
+      summary: End tournament; deactivates API keys
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/join:
+    post:
+      tags: [Tournaments - Participation]
+      summary: Join tournament (upcoming only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Participant record created
+    delete:
+      tags: [Tournaments - Participation]
+      summary: Leave tournament (upcoming only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Left
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/players:
+    get:
+      tags: [Tournaments - Participation]
+      summary: List all participants
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Participants with user data and roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: "#/components/schemas/User"
+                    - type: object
+                      properties:
+                        role: { type: string }
+    post:
+      tags: [Tournaments - Participation]
+      summary: Add player/staff to tournament
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id: { type: string }
+                role: { type: string }
+      responses:
+        "201":
+          description: Participant record
+
+  /api/tournaments/{id}/players/{playerId}:
+    get:
+      tags: [Tournaments - Participation]
+      summary: Get player's tournament role
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: playerId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Player role
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id: { type: string }
+                      role: { type: string }
+    patch:
+      tags: [Tournaments - Participation]
+      summary: Change player's role
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: playerId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string }
+      responses:
+        "200":
+          description: Updated participant
+    delete:
+      tags: [Tournaments - Participation]
+      summary: Remove player from tournament
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: playerId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/players/{playerId}/notes:
+    get:
+      tags: [Tournaments - Participation]
+      summary: Get staff notes on player
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: playerId
+          in: path
+          required: true
+          schema: { type: string }
+      security:
+        - sessionCookie: []
+        - apiKey: []
+      responses:
+        "200":
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notes: { type: string }
+    patch:
+      tags: [Tournaments - Participation]
+      summary: Update staff notes on player
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: playerId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notes]
+              properties:
+                notes: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/sync-ta-roles:
+    post:
+      tags: [TournamentAssistant]
+      summary: Sync staff roles to TA
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sync result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  synced: { type: integer }
+                  errors: { type: array, items: { type: string } }
+
+  # ── Bracket & Matches ─────────────────────────────────────────────────────────
+  /api/tournaments/{id}/bracket:
+    get:
+      tags: [Bracket]
+      summary: Get bracket data
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Bracket with all matches
+    post:
+      tags: [Bracket]
+      summary: Generate/regenerate bracket
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Generated bracket data
+
+  /api/tournaments/{id}/matches:
+    get:
+      tags: [Matches]
+      summary: Get all matches
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matches with player info
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Match"
+
+  /api/tournaments/{id}/matches/{matchId}:
+    get:
+      tags: [Matches]
+      summary: Get match details (players, scores, map pool, pick/ban history)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Full match object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Match"
+    patch:
+      tags: [Matches]
+      summary: Update match state
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - title: pick
+                  type: object
+                  required: [action, songId, playerId]
+                  properties:
+                    action: { type: string, enum: [pick] }
+                    songId: { type: string }
+                    playerId: { type: string }
+                    tiebreaker: { type: boolean }
+                    poolId: { type: string }
+                - title: ban
+                  type: object
+                  required: [action, songId, playerId]
+                  properties:
+                    action: { type: string, enum: [ban] }
+                    songId: { type: string }
+                    playerId: { type: string }
+                    tiebreaker: { type: boolean }
+                    poolId: { type: string }
+                - title: set-pool
+                  type: object
+                  required: [action, poolId]
+                  properties:
+                    action: { type: string, enum: [set-pool] }
+                    poolId: { type: string }
+                - title: record-play
+                  type: object
+                  required: [action, scoreData]
+                  properties:
+                    action: { type: string, enum: [record-play] }
+                    songId: { type: string }
+                    scoreData:
+                      type: array
+                      items: { type: object }
+                - title: undo-pick-ban
+                  type: object
+                  required: [action]
+                  properties:
+                    action: { type: string, enum: [undo-pick-ban] }
+                - title: remove-play
+                  type: object
+                  required: [action, index]
+                  properties:
+                    action: { type: string, enum: [remove-play] }
+                    index: { type: integer }
+                - title: set-winner
+                  type: object
+                  required: [action, winnerId]
+                  properties:
+                    action: { type: string, enum: [set-winner] }
+                    winnerId: { type: string }
+                - title: set-start-time
+                  type: object
+                  required: [action]
+                  properties:
+                    action: { type: string, enum: [set-start-time] }
+                    startTime: { type: string, format: date-time }
+                - title: clear-current-map
+                  type: object
+                  required: [action]
+                  properties:
+                    action: { type: string, enum: [clear-current-map] }
+      responses:
+        "200":
+          description: Varies by action
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  # ── TournamentAssistant Match ─────────────────────────────────────────────────
+  /api/tournaments/{id}/matches/{matchId}/ta/record-play:
+    post:
+      tags: [TournamentAssistant]
+      summary: Record play with TA gameplay params
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gameplayParameters]
+              properties:
+                gameplayParameters: { type: object }
+                scores: { type: array, items: { type: object } }
+      responses:
+        "200":
+          description: Play recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  playIndex: { type: integer }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/add-player:
+    post:
+      tags: [TournamentAssistant]
+      summary: Add player to TA match
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playerId]
+              properties:
+                playerId: { type: string }
+      responses:
+        "200":
+          description: Player added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  responseType: { type: string }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/users:
+    get:
+      tags: [TournamentAssistant]
+      summary: Get TA users in match
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: TA users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items: { type: object }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/stream-sync:
+    post:
+      tags: [TournamentAssistant]
+      summary: Send colorbar to TA for stream sync
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playerGuids]
+              properties:
+                playerGuids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: Color sequences
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  colorSequences: { type: object }
+
+  # ── Map Pools ─────────────────────────────────────────────────────────────────
+  /api/tournaments/{id}/map-pools:
+    get:
+      tags: [Map Pools]
+      summary: List map pools
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Map pools with song counts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MapPool"
+    post:
+      tags: [Map Pools]
+      summary: Create map pool
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                pool:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    description: { type: string }
+                    qualifier: { type: boolean }
+                    attempts: { type: integer }
+                type: { type: string, enum: [upload] }
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Created pool
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapPool"
+
+  /api/tournaments/{id}/map-pools/qualifiers:
+    get:
+      tags: [Map Pools]
+      summary: List qualifier pools
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Qualifier pools
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MapPool"
+
+  /api/tournaments/{id}/map-pools/qualifiers/data:
+    get:
+      tags: [Map Pools]
+      summary: Get qualifier rankings and scores
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rankings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  playerRankings:
+                    type: array
+                    items: { type: object }
+                  totalParticipants: { type: integer }
+                  maxScore: { type: number }
+
+  /api/tournaments/{id}/map-pools/qualifiers/refund-attempt:
+    post:
+      tags: [Map Pools]
+      summary: Refund qualifier attempt for user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [songId, userId]
+              properties:
+                songId: { type: string }
+                userId: { type: string }
+      responses:
+        "200":
+          description: Refunded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/map-pools/discussion:
+    get:
+      tags: [Map Pools]
+      summary: Get map pool discussion/planning
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Discussion data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer, example: 2 }
+                  sheets:
+                    type: array
+                    items: { type: object }
+    patch:
+      tags: [Map Pools]
+      summary: Update map pool discussion/planning
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sheets]
+              properties:
+                sheets:
+                  type: array
+                  items: { type: object }
+                socketId: { type: string }
+      responses:
+        "200":
+          description: Updated discussion
+
+  /api/tournaments/{id}/map-pools/{poolId}:
+    get:
+      tags: [Map Pools]
+      summary: Get pool details with songs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Pool with songs array
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/MapPool"
+                  - type: object
+                    properties:
+                      songs:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Song"
+    patch:
+      tags: [Map Pools]
+      summary: Update pool settings
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                qualifier: { type: boolean }
+                attempts: { type: integer }
+                isPublic: { type: boolean }
+      responses:
+        "200":
+          description: Updated pool (+ TA sync)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapPool"
+    delete:
+      tags: [Map Pools]
+      summary: Delete pool
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted (+ TA cleanup)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/map-pools/{poolId}/songs:
+    get:
+      tags: [Map Pools]
+      summary: List songs in pool
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Songs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Song"
+    post:
+      tags: [Map Pools]
+      summary: Add song to pool
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [beatsaver_key, song_name, song_hash, difficulty, characteristic]
+              properties:
+                beatsaver_key: { type: string }
+                song_name: { type: string }
+                song_hash: { type: string }
+                difficulty: { type: string }
+                characteristic: { type: string }
+                category: { type: string }
+                song_data: { type: object }
+      responses:
+        "201":
+          description: Song added (+ TA sync)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Song"
+
+  /api/tournaments/{id}/map-pools/{poolId}/songs/{songId}:
+    put:
+      tags: [Map Pools]
+      summary: Update song difficulty/characteristic
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: songId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                song_hash: { type: string }
+                song_data: { type: object }
+                category: { type: string }
+      responses:
+        "200":
+          description: Updated (+ TA map update)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+    delete:
+      tags: [Map Pools]
+      summary: Remove song from pool
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: songId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Removed (+ TA cleanup)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/map-pools/{poolId}/songs/{songId}/notes:
+    get:
+      tags: [Map Pools]
+      summary: Get staff notes on song
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: songId
+          in: path
+          required: true
+          schema: { type: string }
+      security:
+        - sessionCookie: []
+        - apiKey: []
+      responses:
+        "200":
+          description: Notes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notes: { type: string }
+    patch:
+      tags: [Map Pools]
+      summary: Update staff notes on song
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: songId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notes]
+              properties:
+                notes: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/map-pools/{poolId}/playlist:
+    get:
+      tags: [Map Pools]
+      summary: Export pool as Beat Saber playlist JSON
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: poolId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Playlist JSON with base64 image
+          content:
+            application/json:
+              schema:
+                type: object
+
+  # ── Overlay & HUD ─────────────────────────────────────────────────────────────
+  /api/tournaments/{id}/overlay:
+    get:
+      tags: [Overlay]
+      summary: Get overlay data
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      security:
+        - sessionCookie: []
+        - apiKey: []
+      responses:
+        "200":
+          description: Overlay data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tournament:
+                    $ref: "#/components/schemas/Tournament"
+                  currentState: { type: object }
+                  matches:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Match"
+
+  /api/tournaments/{id}/overlay/api-key:
+    get:
+      tags: [Overlay]
+      summary: Get overlay API key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: API key info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: string }
+                  maskedKey: { type: string }
+                  active: { type: boolean }
+    post:
+      tags: [Overlay]
+      summary: Generate new overlay API key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: New API key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: string }
+                  maskedKey: { type: string }
+                  active: { type: boolean }
+
+  /api/tournaments/{id}/hud:
+    get:
+      tags: [Overlay]
+      summary: List custom HUDs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: HUDs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  huds:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HUD"
+    post:
+      tags: [Overlay]
+      summary: Create custom HUD
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                label: { type: string }
+                file: { type: string, format: binary }
+          application/json:
+            schema:
+              type: object
+              properties:
+                sourceType: { type: string, enum: [url, inline] }
+                label: { type: string }
+                sourceUrl: { type: string }
+                htmlContent: { type: string }
+      responses:
+        "201":
+          description: Created HUD
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HUD"
+
+  /api/tournaments/{id}/hud/{hudId}:
+    patch:
+      tags: [Overlay]
+      summary: Update HUD (activate, edit inline HTML, rename)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: hudId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                active: { type: boolean }
+                htmlContent: { type: string }
+                label: { type: string }
+      responses:
+        "200":
+          description: Updated HUD
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HUD"
+    delete:
+      tags: [Overlay]
+      summary: Delete HUD
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: hudId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/hud-config:
+    get:
+      tags: [Overlay]
+      summary: Get HUD theme config
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: HUD config and overlay logo URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hudConfig:
+                    $ref: "#/components/schemas/HUDConfig"
+                  overlayLogoUrl: { type: string }
+    patch:
+      tags: [Overlay]
+      summary: Update HUD theme config
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HUDConfig"
+      responses:
+        "200":
+          description: Updated config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HUDConfig"
+
+  /api/overlay/auth:
+    post:
+      tags: [Overlay]
+      summary: Authenticate overlay with API key
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [apiKey]
+              properties:
+                apiKey: { type: string }
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tournamentId: { type: string }
+                  tournament:
+                    $ref: "#/components/schemas/Tournament"
+
+  /api/overlay/map-score:
+    get:
+      tags: [Overlay]
+      summary: Get ScoreSaber score for map
+      security: []
+      parameters:
+        - name: hash
+          in: query
+          required: true
+          schema: { type: string }
+        - name: characteristic
+          in: query
+          schema: { type: string }
+        - name: difficulty
+          in: query
+          required: true
+          schema: { type: string }
+        - name: ssId
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Score data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  score: { type: number }
+                  accuracy: { type: number }
+                  rank: { type: integer }
+
+  # ── Blog ─────────────────────────────────────────────────────────────────────
+  /api/blog/posts:
+    get:
+      tags: [Blog]
+      summary: List blog posts
+      security: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  posts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BlogPost"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+    post:
+      tags: [Blog]
+      summary: Create blog post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, content]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                content: { type: string }
+      responses:
+        "201":
+          description: Created post
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlogPost"
+
+  /api/blog/post/{id}:
+    get:
+      tags: [Blog]
+      summary: Get blog post
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Post with author and update info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  post:
+                    $ref: "#/components/schemas/BlogPost"
+    patch:
+      tags: [Blog]
+      summary: Update blog post
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                content: { type: string }
+      responses:
+        "200":
+          description: Updated post
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlogPost"
+    delete:
+      tags: [Blog]
+      summary: Delete blog post
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  # ── BeatSaver ─────────────────────────────────────────────────────────────────
+  /api/beatsaver/search:
+    get:
+      tags: [BeatSaver]
+      summary: Search BeatSaver maps
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Map results
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+
+  /api/beatsaver/{key}:
+    get:
+      tags: [BeatSaver]
+      summary: Get BeatSaver map details
+      security: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Map object from BeatSaver
+          content:
+            application/json:
+              schema:
+                type: object
+
+  # ── File Upload ───────────────────────────────────────────────────────────────
+  /api/upload/{type}:
+    post:
+      tags: [Upload]
+      summary: Upload file (avatar / tournament logo / overlay logo)
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema: { type: string, enum: [avatar, tournament, overlay] }
+        - name: tId
+          in: query
+          schema: { type: string, description: "Tournament ID (required for tournament/overlay uploads)" }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        "200":
+          description: Upload result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  object: { type: string }
+
+  # ── Admin ─────────────────────────────────────────────────────────────────────
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: List all users (paginated)
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: role
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+
+  /api/admin/users/{id}:
+    get:
+      tags: [Admin]
+      summary: Get user details (includes stream key)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Full user with stream key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+    put:
+      tags: [Admin]
+      summary: Update user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { type: string }
+                bio: { type: string }
+                socials: { type: object }
+                scoresaber_id: { type: string }
+                beatleader_id: { type: string }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /api/admin/users/{id}/ban:
+    get:
+      tags: [Admin]
+      summary: Get user ban status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ban status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  banned: { type: boolean }
+    put:
+      tags: [Admin]
+      summary: Toggle user ban
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: New status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [banned, unbanned] }
+
+  /api/admin/users/{id}/role:
+    put:
+      tags: [Admin]
+      summary: Change user role
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string }
+      responses:
+        "200":
+          description: Updated role
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  username: { type: string }
+                  role: { type: string }
+
+  /api/admin/users/{id}/streamkey:
+    put:
+      tags: [Admin]
+      summary: Generate user stream key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+    delete:
+      tags: [Admin]
+      summary: Delete user stream key
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/admin/users/{id}/notify:
+    post:
+      tags: [Admin]
+      summary: Send admin notification to user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string }
+                type: { type: string }
+                link: { type: string }
+                sender: { type: string }
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/admin/settings:
+    get:
+      tags: [Admin]
+      summary: Get system settings
+      responses:
+        "200":
+          description: All settings as key-value object
+          content:
+            application/json:
+              schema:
+                type: object
+    put:
+      tags: [Admin]
+      summary: Update system setting
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key: { type: string }
+                value: {}
+      responses:
+        "200":
+          description: Updated setting
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: string }
+                  value: {}
