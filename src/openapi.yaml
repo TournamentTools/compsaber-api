@@ -59,7 +59,7 @@ components:
         quals_cutoff: { type: integer }
         bracket_type: { type: string }
         host_id: { type: string }
-        status: { type: string, enum: [upcoming, ongoing, completed] }
+        status: { type: string, enum: [upcoming, ongoing, ended] }
 
     Match:
       type: object
@@ -286,6 +286,34 @@ paths:
                 properties:
                   user: { type: "null" }
 
+  /api/auth/external/{service}:
+    get:
+      tags: [Auth]
+      summary: Link external platform account (BeatLeader, ScoreSaber OAuth)
+      description: |
+        Two-leg OAuth flow. First call with `?login` to initiate; second call is the OAuth redirect callback.
+        Supported services: `beatleader`, `scoresaber`.
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema: { type: string, enum: [beatleader, scoresaber] }
+        - name: login
+          in: query
+          description: Pass this param (any value) to initiate the OAuth redirect
+          schema: { type: string }
+        - name: code
+          in: query
+          description: OAuth authorization code (callback leg)
+          schema: { type: string }
+        - name: state
+          in: query
+          description: CSRF state (callback leg)
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to OAuth provider (login) or back to settings page (callback)
+
   /api/auth/discord:
     get:
       tags: [Auth]
@@ -371,11 +399,17 @@ paths:
                 beatleader_id: { type: string }
       responses:
         "200":
-          description: Updated user
+          description: Updated user (discardedFields lists unknown fields that were ignored)
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/User"
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+                  discardedFields:
+                    type: array
+                    items: { type: string }
 
   /api/users/update-profile:
     post:
@@ -596,7 +630,7 @@ paths:
       parameters:
         - name: status
           in: query
-          schema: { type: string, enum: [upcoming, ongoing, completed] }
+          schema: { type: string, enum: [upcoming, ongoing, ended] }
         - name: type
           in: query
           schema: { type: string }
@@ -846,6 +880,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/results:
+    get:
+      tags: [Tournaments]
+      summary: Get tournament standings and podium
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Standings sorted by wins/bracket; top_3 is the podium
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  standings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rank: { type: integer }
+                        userId: { type: string }
+                        username: { type: string }
+                        avatarUrl: { type: string }
+                        country: { type: string }
+                        wins: { type: integer }
+                        bracket: { type: string, enum: [upper, lower] }
+                        matchNumber: { type: integer }
+                        isWinner: { type: boolean }
+                  top_3:
+                    type: array
+                    items: { type: object }
 
   /api/tournaments/{id}/join:
     post:
@@ -1335,6 +1405,285 @@ paths:
                 properties:
                   success: { type: boolean }
                   colorSequences: { type: object }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/load-song:
+    post:
+      tags: [TournamentAssistant]
+      summary: Load song into TA match (set map + trigger client download)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Either beatSaverKey OR (gameplayParameters + levelId) required
+              properties:
+                beatSaverKey: { type: string, description: "BeatSaver map ID (e.g. 1a2b3)" }
+                songOptions:
+                  type: object
+                  properties:
+                    disablePause: { type: boolean }
+                    disableFail: { type: boolean }
+                    disableScoresaberSubmission: { type: boolean }
+                    disableCustomNotesOnStream: { type: boolean }
+                characteristic: { type: string, default: Standard }
+                difficulty: { type: integer, description: "0=Easy 1=Normal 2=Hard 3=Expert 4=ExpertPlus" }
+                mapData: { type: object }
+                gameplayParameters: { type: object }
+                levelId: { type: string }
+      responses:
+        "200":
+          description: Load triggered (async; clients notified via TA websocket)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  playerResults: { type: array, items: { type: object } }
+                  failedCount: { type: integer }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/play-song:
+    post:
+      tags: [TournamentAssistant]
+      summary: Start playing the currently loaded TA song
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playerGuids]
+              properties:
+                playerGuids:
+                  type: array
+                  items: { type: string }
+                useSync: { type: boolean, description: "Enable stream-sync mode before song starts" }
+      responses:
+        "200":
+          description: Play command sent to players
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/matches/{matchId}/ta/link:
+    post:
+      tags: [TournamentAssistant]
+      summary: Link or create TA match for this CompSaber match
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                taMatchGuid: { type: string, description: "Link to existing TA match GUID; omit to auto-create" }
+      responses:
+        "200":
+          description: TA match linked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  taMatchGuid: { type: string }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/replay:
+    post:
+      tags: [TournamentAssistant]
+      summary: Record a replay play entry in match history
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gameplayParameters: { type: object }
+                scores: { type: array, items: { type: object } }
+      responses:
+        "200":
+          description: Replay recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/matches/{matchId}/ta/modifier:
+    post:
+      tags: [TournamentAssistant]
+      summary: Apply game modifiers to the loaded TA song
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                modifiers: { type: object }
+      responses:
+        "200":
+          description: Modifiers applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/matches/{matchId}/ta/show-prompt:
+    post:
+      tags: [TournamentAssistant]
+      summary: Show a prompt/message to TA players in match
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: string }
+                type: { type: string }
+      responses:
+        "200":
+          description: Prompt sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/matches/{matchId}/ta/return-to-menu:
+    post:
+      tags: [TournamentAssistant]
+      summary: Send return-to-menu command to TA players
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Command sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/tournaments/{id}/matches/{matchId}/ta/stream-sync/probe:
+    post:
+      tags: [TournamentAssistant]
+      summary: Probe stream sync color detection result from players
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                playerGuids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: Probe results per player
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  results: { type: object }
+
+  /api/tournaments/{id}/matches/{matchId}/ta/stream-sync/finish:
+    post:
+      tags: [TournamentAssistant]
+      summary: Finalize stream sync (apply measured delay, hide colorbars)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                playerGuids:
+                  type: array
+                  items: { type: string }
+                delays: { type: object, description: "Map of playerGuid → delay in ms" }
+      responses:
+        "200":
+          description: Sync finalized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
 
   # ── Map Pools ─────────────────────────────────────────────────────────────────
   /api/tournaments/{id}/map-pools:
@@ -2198,10 +2547,10 @@ paths:
         - name: type
           in: path
           required: true
-          schema: { type: string, enum: [avatar, tournament, overlay] }
+          schema: { type: string, enum: [avatar, tlogo, tlogo_overlay] }
         - name: tId
           in: query
-          schema: { type: string, description: "Tournament ID (required for tournament/overlay uploads)" }
+          schema: { type: string, description: "Tournament ID (required for tlogo/tlogo_overlay uploads)" }
       requestBody:
         content:
           multipart/form-data:
@@ -2421,6 +2770,165 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Success"
+
+  /api/admin/tournaments:
+    get:
+      tags: [Admin]
+      summary: List all tournaments (staff view, paginated)
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10 }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [upcoming, ongoing, ended] }
+      responses:
+        "200":
+          description: Paginated tournaments with host and participant count
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tournaments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Tournament"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+
+  /api/admin/ta-mock/instances:
+    get:
+      tags: [Admin]
+      summary: List TA mock instances
+      responses:
+        "200":
+          description: Active mock TA server instances
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  instances: { type: array, items: { type: object } }
+    post:
+      tags: [Admin]
+      summary: Start a new TA mock instance
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tournamentName]
+              properties:
+                tournamentName: { type: string }
+                address: { type: string }
+                port: { type: string }
+                coordinators: { type: string, description: "Comma-separated list" }
+                players: { type: string, description: "Comma-separated list" }
+      responses:
+        "200":
+          description: Instance started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  instance: { type: object }
+
+  /api/admin/ta-mock/instances/{guid}:
+    get:
+      tags: [Admin]
+      summary: Get TA mock instance by GUID
+      parameters:
+        - name: guid
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Instance state
+    delete:
+      tags: [Admin]
+      summary: Stop TA mock instance
+      parameters:
+        - name: guid
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Stopped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+
+  /api/admin/ta-mock/filters:
+    get:
+      tags: [Admin]
+      summary: Get TA mock tournament filter rules
+      responses:
+        "200":
+          description: Filter config
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filters: { type: object }
+    put:
+      tags: [Admin]
+      summary: Update TA mock tournament filter rules
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                allowedTournamentNames: { type: array, items: { type: string } }
+                defaultDeny: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/admin/ta-mock/tournaments:
+    get:
+      tags: [Admin]
+      summary: List tournaments visible on TA mock
+      responses:
+        "200":
+          description: Tournament list from mock TA state
+
+  /api/admin/ta-mock/users:
+    get:
+      tags: [Admin]
+      summary: List users connected to TA mock
+      responses:
+        "200":
+          description: Connected users
+
+  /api/admin/ta-mock/users/{userId}:
+    get:
+      tags: [Admin]
+      summary: Get TA mock user by userId
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: User state on mock TA
 
   /api/admin/settings:
     get:
